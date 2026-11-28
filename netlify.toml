@@ -19,6 +19,11 @@
   status = 200
 
 [[redirects]]
+  from = "/api/clicks"
+  to = "/.netlify/functions/clicks"
+  status = 200
+
+[[redirects]]
   from = "/api/manage"
   to = "/.netlify/functions/manage"
   status = 200
