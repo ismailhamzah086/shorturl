@@ -67,7 +67,7 @@ export default async (req) => {
 
   const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   await images.set(slug, arrayBuffer, { metadata: { contentType: match[1] } });
-  await links.setJSON(slug, { url, title, description, clicks: 0, createdAt: new Date().toISOString() });
+  await links.setJSON(slug, { url, title, description, clicks: 0, createdAt: new Date().toISOString(), imageVersion: Date.now() });
 
   const origin = new URL(req.url).origin;
   return json({ slug, shortUrl: `${origin}/${slug}`, url }, 201);
