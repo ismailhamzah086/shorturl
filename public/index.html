@@ -44,6 +44,10 @@
   .pv.small { display:flex; }
   .pv.small .pv-img { width:96px; min-height:96px; aspect-ratio:auto; flex:none; }
   .hint { font-size:.8rem; color:var(--muted); margin-top:4px; }
+  .ok { color:#18a058; margin-top:10px; min-height:1em; }
+  td.act { white-space:nowrap; }
+  td.act button { width:auto; margin:0 4px 4px 0; padding:4px 8px; font-size:.8rem; background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  td.act button.danger { color:#e5484d; border-color:#e5484d; }
   .scroll { overflow-x:auto; }
   table { width:100%; border-collapse:collapse; font-size:.9rem; }
   th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--border); vertical-align:top; }
@@ -72,6 +76,7 @@
       <button id="logout" class="ghost">Keluar</button>
     </div>
     <p class="sub">Tautan pendek dengan preview buatanmu sendiri di media sosial.</p>
+    <p id="modeNote" class="sub hidden"></p>
 
     <label for="url">Tautan tujuan</label>
     <input id="url" type="url" placeholder="https://contoh.com/artikel/yang/sangat/panjang">
@@ -107,7 +112,9 @@
     <div class="hint">Tampilan asli bisa sedikit berbeda di tiap aplikasi.</div>
 
     <button id="go">Perpendek</button>
+    <button id="cancel" type="button" class="ghost hidden">Batal edit</button>
     <div id="error" class="error"></div>
+    <div id="notice" class="ok"></div>
     <div id="result">
       <a id="short" target="_blank" rel="noopener"></a>
       <button id="copy" class="ghost">Salin</button>
@@ -119,7 +126,7 @@
     <button id="load" class="ghost">Muat riwayat</button>
     <div id="listError" class="error"></div>
     <div class="scroll"><table id="table" style="display:none">
-      <thead><tr><th>Tautan pendek</th><th>Judul &amp; tujuan</th><th>Klik</th></tr></thead>
+      <thead><tr><th>Tautan pendek</th><th>Judul &amp; tujuan</th><th>Klik</th><th></th></tr></thead>
       <tbody id="rows"></tbody>
     </table></div>
   </section>
@@ -163,6 +170,7 @@ $('logout').onclick = () => {
   password = '';
   try { sessionStorage.removeItem('pw'); } catch {}
   $('rows').innerHTML = ''; $('table').style.display = 'none';
+  resetForm();
   show(false);
 };
 
@@ -177,6 +185,8 @@ $('logout').onclick = () => {
 
 // ---------- Gambar: potong ke 1200x630 lalu jadikan JPEG ----------
 let imageData = '';
+let editing = null;      // {slug, hasImage} saat mode edit
+let editImageUrl = '';   // gambar lama saat mode edit
 
 function loadImage(file) {
   return new Promise((resolve, reject) => {
@@ -221,8 +231,9 @@ function renderPreview() {
   $('pvHost').textContent = location.host;
   $('pvTitle').textContent = $('title').value.trim() || 'Judul preview';
   $('pvDesc').textContent = $('description').value.trim() || 'Deskripsi preview akan tampil di sini.';
-  $('pvImg').style.backgroundImage = imageData ? 'url("' + imageData + '")' : '';
-  $('pvPh').style.display = imageData ? 'none' : '';
+  const shown = imageData || editImageUrl;
+  $('pvImg').style.backgroundImage = shown ? 'url("' + shown + '")' : '';
+  $('pvPh').style.display = shown ? 'none' : '';
 }
 $('title').addEventListener('input', renderPreview);
 $('description').addEventListener('input', renderPreview);
@@ -230,27 +241,76 @@ $('pvBig').onclick = () => { $('pv').className = 'pv'; $('pvBig').className = 'o
 $('pvSmall').onclick = () => { $('pv').className = 'pv small'; $('pvSmall').className = 'on'; $('pvBig').className = ''; };
 renderPreview();
 
-// ---------- Buat tautan ----------
-$('go').onclick = async () => {
-  $('error').textContent = ''; $('result').style.display = 'none';
-  if (!imageData) { $('error').textContent = 'Gambar preview wajib diunggah'; return; }
-  $('go').disabled = true;
+// ---------- Buat / edit tautan ----------
+function resetForm() {
+  editing = null; editImageUrl = ''; imageData = '';
+  ['url', 'alias', 'title', 'description'].forEach(id => { $(id).value = ''; });
+  $('alias').disabled = false;
+  $('imageFile').value = '';
+  $('go').textContent = 'Perpendek';
+  $('cancel').classList.add('hidden');
+  $('modeNote').classList.add('hidden');
+  renderPreview();
+}
+
+function startEdit(l) {
+  resetForm();
+  editing = { slug: l.slug, hasImage: !!l.title };
+  editImageUrl = l.title ? '/img/' + encodeURIComponent(l.slug) + '?v=' + (l.imageVersion || Date.parse(l.createdAt) || 0) : '';
+  $('url').value = l.url;
+  $('title').value = l.title || '';
+  $('description').value = l.description || '';
+  $('alias').value = l.slug; $('alias').disabled = true;
+  $('go').textContent = 'Simpan perubahan';
+  $('cancel').classList.remove('hidden');
+  $('modeNote').textContent = 'Mengedit /' + l.slug + '. Kosongkan gambar kalau tidak ingin menggantinya.';
+  $('modeNote').classList.remove('hidden');
+  $('result').style.display = 'none'; $('error').textContent = ''; $('notice').textContent = '';
+  renderPreview();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+$('cancel').onclick = resetForm;
+
+async function removeLink(l) {
+  if (!confirm('Hapus /' + l.slug + '? Tindakan ini tidak bisa dibatalkan.')) return;
+  $('listError').textContent = '';
   try {
-    const res = await fetch('/api/shorten', {
+    const res = await fetch('/api/manage', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-password': pw() },
-      body: JSON.stringify({
-        url: $('url').value.trim(),
-        alias: $('alias').value,
-        title: $('title').value,
-        description: $('description').value,
-        image: imageData
-      })
+      body: JSON.stringify({ action: 'delete', slug: l.slug })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
-    $('short').href = $('short').textContent = data.shortUrl;
-    $('result').style.display = 'block';
+    if (editing && editing.slug === l.slug) resetForm();
+    $('load').click();
+  } catch (e) { $('listError').textContent = e.message; }
+}
+
+$('go').onclick = async () => {
+  $('error').textContent = ''; $('notice').textContent = ''; $('result').style.display = 'none';
+  if (!editing && !imageData) { $('error').textContent = 'Gambar preview wajib diunggah'; return; }
+  if (editing && !editing.hasImage && !imageData) { $('error').textContent = 'Tautan lama ini belum punya gambar. Unggah gambar preview.'; return; }
+  $('go').disabled = true;
+  try {
+    const common = { url: $('url').value.trim(), title: $('title').value, description: $('description').value };
+    const res = await fetch(editing ? '/api/manage' : '/api/shorten', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-password': pw() },
+      body: JSON.stringify(editing
+        ? { ...common, action: 'update', slug: editing.slug, image: imageData || undefined }
+        : { ...common, alias: $('alias').value, image: imageData })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    if (editing) {
+      resetForm();
+      $('notice').textContent = 'Perubahan disimpan ✓';
+    } else {
+      $('short').href = $('short').textContent = data.shortUrl;
+      $('result').style.display = 'block';
+    }
     $('load').click();
   } catch (e) { $('error').textContent = e.message; }
   $('go').disabled = false;
@@ -279,7 +339,11 @@ $('load').onclick = async () => {
       const u = document.createElement('div'); u.className = 'u'; u.textContent = l.url; u.title = l.url;
       td2.append(t, u);
       const td3 = document.createElement('td'); td3.textContent = l.clicks;
-      tr.append(td1, td2, td3); rows.appendChild(tr);
+      const td4 = document.createElement('td'); td4.className = 'act';
+      const be = document.createElement('button'); be.type = 'button'; be.textContent = 'Edit'; be.onclick = () => startEdit(l);
+      const bd = document.createElement('button'); bd.type = 'button'; bd.className = 'danger'; bd.textContent = 'Hapus'; bd.onclick = () => removeLink(l);
+      td4.append(be, bd);
+      tr.append(td1, td2, td3, td4); rows.appendChild(tr);
     });
     $('table').style.display = data.links.length ? 'table' : 'none';
     if (!data.links.length) $('listError').textContent = 'Belum ada tautan.';
