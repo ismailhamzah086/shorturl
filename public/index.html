@@ -31,7 +31,18 @@
   #login { max-width:380px; margin:10vh auto 0; }
   .top { display:flex; justify-content:space-between; align-items:center; }
   .top button { width:auto; margin:0; padding:6px 12px; }
-  #thumb { display:none; width:100%; aspect-ratio:1200/630; object-fit:cover; border-radius:10px; margin-top:8px; border:1px solid var(--border); }
+  .pv-head { display:flex; justify-content:space-between; align-items:center; margin-top:16px; font-size:.85rem; color:var(--muted); }
+  .seg { display:flex; gap:6px; }
+  .seg button { width:auto; margin:0; padding:4px 10px; font-size:.8rem; background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  .seg button.on { background:var(--accent); color:#fff; }
+  .pv { border:1px solid var(--border); border-radius:12px; overflow:hidden; margin-top:8px; background:var(--bg); }
+  .pv-img { width:100%; aspect-ratio:1200/630; background:var(--border) center/cover no-repeat; display:grid; place-items:center; color:var(--muted); font-size:.85rem; }
+  .pv-body { padding:10px 12px; min-width:0; }
+  .pv-host { font-size:.75rem; color:var(--muted); text-transform:uppercase; }
+  .pv-title { font-weight:600; margin-top:2px; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .pv-desc { font-size:.9rem; color:var(--muted); margin-top:2px; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .pv.small { display:flex; }
+  .pv.small .pv-img { width:96px; min-height:96px; aspect-ratio:auto; flex:none; }
   .hint { font-size:.8rem; color:var(--muted); margin-top:4px; }
   .scroll { overflow-x:auto; }
   table { width:100%; border-collapse:collapse; font-size:.9rem; }
@@ -77,7 +88,23 @@
     <label for="imageFile">Gambar preview</label>
     <input id="imageFile" type="file" accept="image/jpeg,image/png,image/webp">
     <div class="hint">Otomatis dipotong ke rasio 1200×630 agar pas di media sosial.</div>
-    <img id="thumb" alt="Pratinjau gambar">
+
+    <div class="pv-head">
+      <span>Pratinjau di media sosial</span>
+      <div class="seg">
+        <button type="button" id="pvBig" class="on">Besar</button>
+        <button type="button" id="pvSmall">Ringkas</button>
+      </div>
+    </div>
+    <div id="pv" class="pv">
+      <div class="pv-img" id="pvImg"><span id="pvPh">Gambar preview</span></div>
+      <div class="pv-body">
+        <div class="pv-host" id="pvHost"></div>
+        <div class="pv-title" id="pvTitle"></div>
+        <div class="pv-desc" id="pvDesc"></div>
+      </div>
+    </div>
+    <div class="hint">Tampilan asli bisa sedikit berbeda di tiap aplikasi.</div>
 
     <button id="go">Perpendek</button>
     <div id="error" class="error"></div>
@@ -180,15 +207,28 @@ async function toPreviewJpeg(file) {
 
 $('imageFile').onchange = async () => {
   imageData = '';
-  $('thumb').style.display = 'none';
+  renderPreview();
   const file = $('imageFile').files[0];
   if (!file) return;
   try {
     imageData = await toPreviewJpeg(file);
-    $('thumb').src = imageData;
-    $('thumb').style.display = 'block';
+    renderPreview();
   } catch (e) { $('error').textContent = e.message; }
 };
+
+// ---------- Pratinjau langsung ----------
+function renderPreview() {
+  $('pvHost').textContent = location.host;
+  $('pvTitle').textContent = $('title').value.trim() || 'Judul preview';
+  $('pvDesc').textContent = $('description').value.trim() || 'Deskripsi preview akan tampil di sini.';
+  $('pvImg').style.backgroundImage = imageData ? 'url("' + imageData + '")' : '';
+  $('pvPh').style.display = imageData ? 'none' : '';
+}
+$('title').addEventListener('input', renderPreview);
+$('description').addEventListener('input', renderPreview);
+$('pvBig').onclick = () => { $('pv').className = 'pv'; $('pvBig').className = 'on'; $('pvSmall').className = ''; };
+$('pvSmall').onclick = () => { $('pv').className = 'pv small'; $('pvSmall').className = 'on'; $('pvBig').className = ''; };
+renderPreview();
 
 // ---------- Buat tautan ----------
 $('go').onclick = async () => {
