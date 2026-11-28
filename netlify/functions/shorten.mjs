@@ -1,7 +1,8 @@
 import { getStore } from "@netlify/blobs";
 
 const ALPHABET = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const RESERVED = ["api", "index.html", "favicon.ico"];
+const RESERVED = ["api", "img", "index.html", "favicon.ico"];
+const MAX_IMAGE_BYTES = 1.5 * 1024 * 1024;
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -34,28 +35,39 @@ export default async (req) => {
     return json({ error: "Permintaan tidak valid" }, 400);
   }
 
-  const { url, alias } = body;
-  if (!isValidUrl(url)) {
-    return json({ error: "URL tidak valid (harus diawali http:// atau https://)" }, 400);
-  }
+  const { url, alias, image } = body;
+  const title = (body.title || "").trim();
+  const description = (body.description || "").trim();
 
-  const store = getStore({ name: "links", consistency: "strong" });
+  if (!isValidUrl(url)) return json({ error: "URL tidak valid (harus diawali http:// atau https://)" }, 400);
+  if (!title || title.length > 100) return json({ error: "Judul preview wajib diisi (maksimal 100 karakter)" }, 400);
+  if (!description || description.length > 200) return json({ error: "Deskripsi preview wajib diisi (maksimal 200 karakter)" }, 400);
+
+  const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(image || "");
+  if (!match) return json({ error: "Gambar preview wajib diunggah (JPG, PNG, atau WebP)" }, 400);
+  const bytes = Buffer.from(match[2], "base64");
+  if (bytes.length > MAX_IMAGE_BYTES) return json({ error: "Gambar terlalu besar (maksimal 1,5 MB)" }, 400);
+
+  const links = getStore({ name: "links", consistency: "strong" });
+  const images = getStore({ name: "images", consistency: "strong" });
+
   let slug = (alias || "").trim();
-
   if (slug) {
     if (!/^[a-zA-Z0-9_-]{3,30}$/.test(slug)) {
       return json({ error: "Alias hanya boleh huruf, angka, - dan _ (3-30 karakter)" }, 400);
     }
-    if (RESERVED.includes(slug) || (await store.get(slug))) {
+    if (RESERVED.includes(slug) || (await links.get(slug))) {
       return json({ error: "Alias sudah dipakai" }, 409);
     }
   } else {
     do {
       slug = randomSlug();
-    } while (await store.get(slug));
+    } while (await links.get(slug));
   }
 
-  await store.setJSON(slug, { url, clicks: 0, createdAt: new Date().toISOString() });
+  const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  await images.set(slug, arrayBuffer, { metadata: { contentType: match[1] } });
+  await links.setJSON(slug, { url, title, description, clicks: 0, createdAt: new Date().toISOString() });
 
   const origin = new URL(req.url).origin;
   return json({ slug, shortUrl: `${origin}/${slug}`, url }, 201);
