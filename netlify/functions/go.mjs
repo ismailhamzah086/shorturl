@@ -32,7 +32,7 @@ export default async (req) => {
 
   // Robot: tampilkan halaman dengan preview buatan kita (kalau tautan punya judul)
   if (isBot && entry.title) {
-    const version = Date.parse(entry.createdAt) || 0;
+    const version = entry.imageVersion || Date.parse(entry.createdAt) || 0;
     const image = `${url.origin}/img/${encodeURIComponent(slug)}?v=${version}`;
     const page = `${url.origin}/${encodeURIComponent(slug)}`;
     const html = `<!DOCTYPE html>
