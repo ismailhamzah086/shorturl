@@ -48,6 +48,18 @@
   td.act { white-space:nowrap; }
   td.act button { width:auto; margin:0 4px 4px 0; padding:4px 8px; font-size:.8rem; background:transparent; color:var(--accent); border:1px solid var(--accent); }
   td.act button.danger { color:#e5484d; border-color:#e5484d; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#18a058; margin-right:6px; animation:pulse 1.6s infinite; }
+  .dot.paused { background:var(--muted); animation:none; }
+  @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:.3; } }
+  .stats { display:flex; gap:28px; margin-bottom:8px; }
+  .stats b { display:block; font-size:1.6rem; }
+  .stats span { font-size:.8rem; color:var(--muted); }
+  .feed { list-style:none; margin:0; padding:0; }
+  .feed li { padding:8px 4px; border-bottom:1px solid var(--border); display:grid; grid-template-columns:auto 1fr; gap:2px 12px; font-size:.9rem; }
+  .feed .ago { color:var(--muted); white-space:nowrap; min-width:72px; }
+  .feed .meta { grid-column:2; color:var(--muted); font-size:.8rem; overflow-wrap:anywhere; }
+  .feed li.new { animation:flash 1.8s ease-out; }
+  @keyframes flash { from { background:color-mix(in srgb, var(--accent) 28%, transparent); } to { background:transparent; } }
   .scroll { overflow-x:auto; }
   table { width:100%; border-collapse:collapse; font-size:.9rem; }
   th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--border); vertical-align:top; }
@@ -122,6 +134,20 @@
   </section>
 
   <section>
+    <div class="top">
+      <h2><span id="liveDot" class="dot"></span>Lalu lintas langsung</h2>
+      <button id="pause" type="button" class="ghost">Jeda</button>
+    </div>
+    <div class="stats">
+      <div><b id="st24">0</b><span>24 jam terakhir</span></div>
+      <div><b id="st1h">0</b><span>1 jam terakhir</span></div>
+    </div>
+    <div id="feedError" class="error"></div>
+    <ul id="feed" class="feed"></ul>
+    <p id="feedEmpty" class="hint">Belum ada klik. Buka salah satu tautan pendekmu untuk mencobanya.</p>
+  </section>
+
+  <section>
     <h2>Riwayat tautan</h2>
     <button id="load" class="ghost">Muat riwayat</button>
     <div id="listError" class="error"></div>
@@ -133,6 +159,78 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
+
+// ---------- Lalu lintas langsung ----------
+let feedTimer = null, feedPaused = false, firstFeed = true;
+const seenClicks = new Set();
+
+function agoText(iso) {
+  const sec = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+  if (sec < 5) return 'baru saja';
+  if (sec < 60) return sec + ' dtk lalu';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return min + ' mnt lalu';
+  const hr = Math.floor(min / 60);
+  return hr < 24 ? hr + ' jam lalu' : Math.floor(hr / 24) + ' hari lalu';
+}
+
+function renderFeed(clicks) {
+  const ul = $('feed'); ul.innerHTML = '';
+  clicks.forEach(c => {
+    const li = document.createElement('li');
+    if (!firstFeed && !seenClicks.has(c.id)) li.className = 'new';
+    const ago = document.createElement('span'); ago.className = 'ago'; ago.dataset.t = c.t; ago.textContent = agoText(c.t);
+    const main = document.createElement('strong'); main.textContent = '/' + c.slug;
+    const device = [c.device, c.browser, c.os].filter(Boolean).join(' · ');
+    const place = [c.city, c.country].filter(Boolean).join(', ') || 'lokasi tidak diketahui';
+    const from = c.referrer ? 'dari ' + c.referrer : 'akses langsung';
+    const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = device + ' — ' + place + ' — ' + from;
+    li.append(ago, main, meta);
+    ul.appendChild(li);
+  });
+  clicks.forEach(c => seenClicks.add(c.id));
+  firstFeed = false;
+  $('feedEmpty').style.display = clicks.length ? 'none' : '';
+}
+
+async function pollFeed() {
+  if (!password || document.hidden) return;
+  try {
+    const res = await fetch('/api/clicks', { headers: { 'x-password': pw() } });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    $('st24').textContent = data.last24h;
+    $('st1h').textContent = data.lastHour;
+    renderFeed(data.clicks);
+    $('feedError').textContent = '';
+  } catch (e) { $('feedError').textContent = e.message; }
+}
+
+function startFeed() {
+  stopFeed();
+  firstFeed = true; seenClicks.clear();
+  pollFeed();
+  feedTimer = setInterval(() => { if (!feedPaused) pollFeed(); }, 5000);
+}
+
+function stopFeed() {
+  if (feedTimer) clearInterval(feedTimer);
+  feedTimer = null;
+  $('feed').innerHTML = ''; $('feedError').textContent = '';
+  $('st24').textContent = '0'; $('st1h').textContent = '0';
+  $('feedEmpty').style.display = '';
+}
+
+$('pause').onclick = () => {
+  feedPaused = !feedPaused;
+  $('pause').textContent = feedPaused ? 'Lanjut' : 'Jeda';
+  $('liveDot').className = feedPaused ? 'dot paused' : 'dot';
+  if (!feedPaused) pollFeed();
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !feedPaused) pollFeed(); });
+setInterval(() => {
+  document.querySelectorAll('#feed .ago').forEach(el => { el.textContent = agoText(el.dataset.t); });
+}, 1000);
 
 // ---------- Sesi / login ----------
 let password = '';
@@ -162,6 +260,7 @@ $('loginBtn').onclick = async () => {
     $('password').value = '';
     show(true);
     $('load').click();
+    startFeed();
   } catch (e) { $('loginError').textContent = e.message; }
 };
 $('password').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginBtn').click(); });
@@ -171,12 +270,13 @@ $('logout').onclick = () => {
   try { sessionStorage.removeItem('pw'); } catch {}
   $('rows').innerHTML = ''; $('table').style.display = 'none';
   resetForm();
+  stopFeed();
   show(false);
 };
 
 (async () => {
   if (password) {
-    try { await login(password); show(true); $('load').click(); return; } catch {}
+    try { await login(password); show(true); $('load').click(); startFeed(); return; } catch {}
     try { sessionStorage.removeItem('pw'); } catch {}
     password = '';
   }
