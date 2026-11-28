@@ -19,6 +19,11 @@
   status = 200
 
 [[redirects]]
+  from = "/img/:slug"
+  to = "/.netlify/functions/img?slug=:slug"
+  status = 200
+
+[[redirects]]
   from = "/:slug"
   to = "/.netlify/functions/go?slug=:slug"
   status = 200
