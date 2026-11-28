@@ -60,6 +60,10 @@
   .feed .meta { grid-column:2; color:var(--muted); font-size:.8rem; overflow-wrap:anywhere; }
   .feed li.new { animation:flash 1.8s ease-out; }
   @keyframes flash { from { background:color-mix(in srgb, var(--accent) 28%, transparent); } to { background:transparent; } }
+  .tabs { display:flex; gap:8px; align-items:center; }
+  .tabs button.tab { width:auto; margin:0; padding:8px 18px; background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  .tabs button.tab.on { background:var(--accent); color:#fff; }
+  .tabs #logout { margin:0 0 0 auto; width:auto; padding:8px 14px; }
   .scroll { overflow-x:auto; }
   table { width:100%; border-collapse:collapse; font-size:.9rem; }
   th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--border); vertical-align:top; }
@@ -82,11 +86,14 @@
 </main>
 
 <main id="app" class="hidden">
-  <section>
-    <div class="top">
-      <h1>Perpendek Tautan</h1>
-      <button id="logout" class="ghost">Keluar</button>
-    </div>
+  <nav class="tabs">
+    <button type="button" id="tabLinks" class="tab on">Tautan</button>
+    <button type="button" id="tabTraffic" class="tab">Lalu lintas</button>
+    <button type="button" id="logout" class="ghost">Keluar</button>
+  </nav>
+
+  <section class="pane-links">
+    <h1>Perpendek Tautan</h1>
     <p class="sub">Tautan pendek dengan preview buatanmu sendiri di media sosial.</p>
     <p id="modeNote" class="sub hidden"></p>
 
@@ -133,7 +140,7 @@
     </div>
   </section>
 
-  <section>
+  <section class="pane-traffic hidden">
     <div class="top">
       <h2><span id="liveDot" class="dot"></span>Lalu lintas langsung</h2>
       <button id="pause" type="button" class="ghost">Jeda</button>
@@ -147,7 +154,7 @@
     <p id="feedEmpty" class="hint">Belum ada klik. Buka salah satu tautan pendekmu untuk mencobanya.</p>
   </section>
 
-  <section>
+  <section class="pane-links">
     <h2>Riwayat tautan</h2>
     <button id="load" class="ghost">Muat riwayat</button>
     <div id="listError" class="error"></div>
@@ -162,6 +169,8 @@ const $ = id => document.getElementById(id);
 
 // ---------- Lalu lintas langsung ----------
 let feedTimer = null, feedPaused = false, firstFeed = true;
+let activeTab = 'links';
+try { if (sessionStorage.getItem('tab') === 'traffic') activeTab = 'traffic'; } catch {}
 const seenClicks = new Set();
 
 function agoText(iso) {
@@ -194,7 +203,7 @@ function renderFeed(clicks) {
 }
 
 async function pollFeed() {
-  if (!password || document.hidden) return;
+  if (!password || document.hidden || activeTab !== 'traffic') return;
   try {
     const res = await fetch('/api/clicks', { headers: { 'x-password': pw() } });
     const data = await res.json();
@@ -227,6 +236,18 @@ $('pause').onclick = () => {
   $('liveDot').className = feedPaused ? 'dot paused' : 'dot';
   if (!feedPaused) pollFeed();
 };
+function setTab(tab) {
+  activeTab = tab;
+  try { sessionStorage.setItem('tab', tab); } catch {}
+  document.querySelectorAll('.pane-links').forEach(el => el.classList.toggle('hidden', tab !== 'links'));
+  document.querySelectorAll('.pane-traffic').forEach(el => el.classList.toggle('hidden', tab !== 'traffic'));
+  $('tabLinks').classList.toggle('on', tab === 'links');
+  $('tabTraffic').classList.toggle('on', tab === 'traffic');
+  if (tab === 'traffic') startFeed(); else stopFeed();   // polling hanya jalan di tab Lalu lintas
+}
+$('tabLinks').onclick = () => setTab('links');
+$('tabTraffic').onclick = () => setTab('traffic');
+
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !feedPaused) pollFeed(); });
 setInterval(() => {
   document.querySelectorAll('#feed .ago').forEach(el => { el.textContent = agoText(el.dataset.t); });
@@ -260,7 +281,7 @@ $('loginBtn').onclick = async () => {
     $('password').value = '';
     show(true);
     $('load').click();
-    startFeed();
+    setTab(activeTab);
   } catch (e) { $('loginError').textContent = e.message; }
 };
 $('password').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginBtn').click(); });
@@ -276,7 +297,7 @@ $('logout').onclick = () => {
 
 (async () => {
   if (password) {
-    try { await login(password); show(true); $('load').click(); startFeed(); return; } catch {}
+    try { await login(password); show(true); $('load').click(); setTab(activeTab); return; } catch {}
     try { sessionStorage.removeItem('pw'); } catch {}
     password = '';
   }
