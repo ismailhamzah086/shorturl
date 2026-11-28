@@ -17,23 +17,29 @@
   h2 { margin:0 0 12px; font-size:1.1rem; }
   p.sub { margin:0 0 12px; color:var(--muted); }
   label { display:block; font-size:.85rem; color:var(--muted); margin:12px 0 4px; }
-  input { width:100%; padding:11px 12px; border-radius:10px; border:1px solid var(--border);
-          background:transparent; color:var(--text); font-size:1rem; }
+  input, textarea { width:100%; padding:11px 12px; border-radius:10px; border:1px solid var(--border);
+          background:transparent; color:var(--text); font-size:1rem; font-family:inherit; }
+  textarea { resize:vertical; min-height:70px; }
   button { margin-top:14px; width:100%; padding:12px; border:0; border-radius:10px;
            background:var(--accent); color:#fff; font-size:1rem; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:wait; }
   button.ghost { background:transparent; color:var(--accent); border:1px solid var(--accent); padding:8px; margin-top:10px; }
   #result { margin-top:16px; display:none; padding:12px; border-radius:10px; border:1px solid var(--border); }
   #result a { color:var(--accent); word-break:break-all; font-weight:600; }
+  .error { color:#e5484d; margin-top:10px; min-height:1em; }
   .hidden { display:none !important; }
   #login { max-width:380px; margin:10vh auto 0; }
   .top { display:flex; justify-content:space-between; align-items:center; }
   .top button { width:auto; margin:0; padding:6px 12px; }
-  .error { color:#e5484d; margin-top:10px; min-height:1em; }
+  #thumb { display:none; width:100%; aspect-ratio:1200/630; object-fit:cover; border-radius:10px; margin-top:8px; border:1px solid var(--border); }
+  .hint { font-size:.8rem; color:var(--muted); margin-top:4px; }
   .scroll { overflow-x:auto; }
   table { width:100%; border-collapse:collapse; font-size:.9rem; }
   th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--border); vertical-align:top; }
   td a { color:var(--accent); }
-  td.url { max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); }
+  td.info { max-width:240px; }
+  td.info .t { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  td.info .u { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 </style>
 </head>
 <body>
@@ -54,11 +60,25 @@
       <h1>Perpendek Tautan</h1>
       <button id="logout" class="ghost">Keluar</button>
     </div>
-    <p class="sub">Tempel tautan panjang, dapatkan yang singkat.</p>
-    <label for="url">Tautan panjang</label>
+    <p class="sub">Tautan pendek dengan preview buatanmu sendiri di media sosial.</p>
+
+    <label for="url">Tautan tujuan</label>
     <input id="url" type="url" placeholder="https://contoh.com/artikel/yang/sangat/panjang">
-    <label for="alias">Alias kustom (opsional)</label>
+
+    <label for="alias">Alias / slug kustom (opsional)</label>
     <input id="alias" type="text" placeholder="promo-natal">
+
+    <label for="title">Judul preview</label>
+    <input id="title" type="text" maxlength="100" placeholder="Diskon Natal sampai 50%">
+
+    <label for="description">Deskripsi preview</label>
+    <textarea id="description" maxlength="200" placeholder="Ketuk untuk melihat promonya"></textarea>
+
+    <label for="imageFile">Gambar preview</label>
+    <input id="imageFile" type="file" accept="image/jpeg,image/png,image/webp">
+    <div class="hint">Otomatis dipotong ke rasio 1200×630 agar pas di media sosial.</div>
+    <img id="thumb" alt="Pratinjau gambar">
+
     <button id="go">Perpendek</button>
     <div id="error" class="error"></div>
     <div id="result">
@@ -72,13 +92,15 @@
     <button id="load" class="ghost">Muat riwayat</button>
     <div id="listError" class="error"></div>
     <div class="scroll"><table id="table" style="display:none">
-      <thead><tr><th>Tautan pendek</th><th>Tujuan</th><th>Klik</th></tr></thead>
+      <thead><tr><th>Tautan pendek</th><th>Judul &amp; tujuan</th><th>Klik</th></tr></thead>
       <tbody id="rows"></tbody>
     </table></div>
   </section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
+
+// ---------- Sesi / login ----------
 let password = '';
 try { password = sessionStorage.getItem('pw') || ''; } catch {}
 const pw = () => password;
@@ -117,7 +139,6 @@ $('logout').onclick = () => {
   show(false);
 };
 
-// Saat halaman dibuka: cek apakah sesi masih valid
 (async () => {
   if (password) {
     try { await login(password); show(true); $('load').click(); return; } catch {}
@@ -127,19 +148,72 @@ $('logout').onclick = () => {
   show(false);
 })();
 
+// ---------- Gambar: potong ke 1200x630 lalu jadikan JPEG ----------
+let imageData = '';
+
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => { URL.revokeObjectURL(objectUrl); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(objectUrl); reject(new Error('Gambar tidak bisa dibaca')); };
+    img.src = objectUrl;
+  });
+}
+
+async function toPreviewJpeg(file) {
+  const img = await loadImage(file);
+  const W = 1200, H = 630;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const scale = Math.max(W / img.width, H / img.height);
+  const sw = W / scale, sh = H / scale;
+  ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, 0, 0, W, H);
+  let quality = 0.85, data = canvas.toDataURL('image/jpeg', quality);
+  while (data.length > 1.6 * 1024 * 1024 && quality > 0.4) {
+    quality -= 0.1;
+    data = canvas.toDataURL('image/jpeg', quality);
+  }
+  return data;
+}
+
+$('imageFile').onchange = async () => {
+  imageData = '';
+  $('thumb').style.display = 'none';
+  const file = $('imageFile').files[0];
+  if (!file) return;
+  try {
+    imageData = await toPreviewJpeg(file);
+    $('thumb').src = imageData;
+    $('thumb').style.display = 'block';
+  } catch (e) { $('error').textContent = e.message; }
+};
+
+// ---------- Buat tautan ----------
 $('go').onclick = async () => {
   $('error').textContent = ''; $('result').style.display = 'none';
+  if (!imageData) { $('error').textContent = 'Gambar preview wajib diunggah'; return; }
+  $('go').disabled = true;
   try {
     const res = await fetch('/api/shorten', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-password': pw() },
-      body: JSON.stringify({ url: $('url').value.trim(), alias: $('alias').value })
+      body: JSON.stringify({
+        url: $('url').value.trim(),
+        alias: $('alias').value,
+        title: $('title').value,
+        description: $('description').value,
+        image: imageData
+      })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
     $('short').href = $('short').textContent = data.shortUrl;
     $('result').style.display = 'block';
+    $('load').click();
   } catch (e) { $('error').textContent = e.message; }
+  $('go').disabled = false;
 };
 
 $('copy').onclick = async () => {
@@ -148,6 +222,7 @@ $('copy').onclick = async () => {
   setTimeout(() => $('copy').textContent = 'Salin', 1500);
 };
 
+// ---------- Riwayat ----------
 $('load').onclick = async () => {
   $('listError').textContent = '';
   try {
@@ -159,7 +234,10 @@ $('load').onclick = async () => {
       const tr = document.createElement('tr');
       const a = document.createElement('a'); a.href = l.shortUrl; a.target = '_blank'; a.rel = 'noopener'; a.textContent = '/' + l.slug;
       const td1 = document.createElement('td'); td1.appendChild(a);
-      const td2 = document.createElement('td'); td2.className = 'url'; td2.textContent = l.url; td2.title = l.url;
+      const td2 = document.createElement('td'); td2.className = 'info';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = l.title || '(tanpa judul)';
+      const u = document.createElement('div'); u.className = 'u'; u.textContent = l.url; u.title = l.url;
+      td2.append(t, u);
       const td3 = document.createElement('td'); td3.textContent = l.clicks;
       tr.append(td1, td2, td3); rows.appendChild(tr);
     });
